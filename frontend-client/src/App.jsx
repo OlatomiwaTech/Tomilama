@@ -509,7 +509,10 @@ function App() {
           ...conversation,
           members: conversation.members.map((member) => member.id === userId ? { ...member, online } : member),
         }))))
-        client.on('call:incoming', (incoming) => setIncomingCall(incoming))
+        client.on('call:incoming', (incoming) => {
+          if (soundEnabledRef.current) messageSound(audioContextRef.current)
+          setIncomingCall(incoming)
+        })
         client.on('call:ended', ({ callId }) => {
           setIncomingCall((current) => current?.callId === callId ? null : current)
           setCall((current) => {
@@ -688,6 +691,7 @@ function App() {
         <button className={`rail-button ${view === 'chats' ? 'selected' : ''}`} onClick={() => setView('chats')} aria-label="Chats" title="Chats"><Icon name="chat" /><span className="rail-dot" /></button>
         <button className={`rail-button ${view === 'status' ? 'selected' : ''}`} onClick={() => setView('status')} aria-label="Status" title="Status"><Icon name="status" /></button>
         <button className={`rail-button ${view === 'calls' ? 'selected' : ''}`} onClick={() => setView('calls')} aria-label="Calls" title="Calls"><Icon name="phone" /></button>
+        <button className="rail-button" onClick={toggleSound} aria-label={soundEnabled ? 'Turn message sounds off' : 'Turn message sounds on'} title={soundEnabled ? 'Message sounds on' : 'Message sounds off'}><Icon name={soundEnabled ? 'volume' : 'mute'} size={18} /></button>
         <div className="rail-spacer" />
         <div className="rail-user" title={`Signed in as @${user.username}`}><Avatar name={user.displayName} size="small" online={connected} /><button onClick={signOut} aria-label="Sign out" title="Sign out"><Icon name="logOut" size={16} /></button></div>
       </aside>
@@ -752,7 +756,6 @@ function App() {
                 <span>{activeConversation.type === 'group' ? `${activeConversation.members.length} members` : activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : `@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`}</span>
               </button>
               <div className="conversation-actions">
-                <button className={`icon-button sound-toggle ${soundEnabled ? 'is-on' : ''}`} onClick={toggleSound} aria-label={soundEnabled ? 'Turn message sounds off' : 'Turn message sounds on'} title={soundEnabled ? 'Message sounds on' : 'Message sounds off'}><Icon name={soundEnabled ? 'volume' : 'mute'} size={19} /></button>
                 <button className="icon-button" onClick={() => startCall('video')} aria-label="Start video call" title="Video call"><Icon name="video" /></button>
                 <button className="icon-button" onClick={() => startCall('audio')} aria-label="Start voice call" title="Voice call"><Icon name="phone" /></button>
                 <span className="header-separator" />
