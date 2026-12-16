@@ -35,3 +35,5 @@ temp/
 
 # Prisma
 server/src/generated/prisma/
+backend-server/data/
+backend-server/.env
