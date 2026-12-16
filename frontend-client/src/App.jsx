@@ -181,7 +181,7 @@ function App() {
         <header className="sidebar-heading">
           <div>
             <p className="eyebrow">{view === 'chats' ? 'YOUR SPACE' : view === 'status' ? 'LITTLE MOMENTS' : 'STAY IN TOUCH'}</p>
-            <h1>{view === 'chats' ? 'Messages' : view === 'status' ? 'Status' : 'Calls'}<span className="heading-count">{view === 'chats' ? '08' : ''}</span></h1>
+            <h1>{view === 'chats' ? 'Messages' : view === 'status' ? 'Status' : 'Calls'}<span className="heading-count">{view === 'chats' ? chats.length.toString().padStart(2, '0') : ''}</span></h1>
           </div>
           <button className="icon-button soft-button" aria-label="New group" onClick={() => setModal('group')}><Icon name="plus" /></button>
         </header>
@@ -254,7 +254,7 @@ function App() {
           <header className="conversation-header">
             <button className="mobile-back icon-button" onClick={() => setActiveId('')} aria-label="Back to conversations"><Icon name="back" /></button>
             <Avatar {...getAvatarProps(activeChat)} size="medium" />
-            <div className="conversation-person"><strong>{activeChat.name}</strong><span>{activeChat.members ? `${activeChat.members.length + 1} members · ` : ''}{activeChat.online ? 'online now' : activeChat.members ? 'tap for group info' : (people[activeChat.id]?.status || 'last seen recently')}</span></div>
+            <div className="conversation-person"><strong>{activeChat.name}</strong><span>{activeChat.members ? `${activeChat.members.length + 1} ${activeChat.members.length === 0 ? 'member' : 'members'} · ` : ''}{activeChat.online ? 'online now' : activeChat.members ? 'tap for group info' : (people[activeChat.id]?.status || 'last seen recently')}</span></div>
             <div className="header-actions">
               <button className="icon-button" onClick={() => startCall('video')} aria-label="Start video call"><Icon name="video" /></button>
               <button className="icon-button" onClick={() => startCall('phone')} aria-label="Start voice call"><Icon name="phone" /></button>
