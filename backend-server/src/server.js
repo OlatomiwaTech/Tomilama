@@ -1,6 +1,8 @@
 import 'dotenv/config'
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import cors from 'cors'
 import express from 'express'
 import { Server } from 'socket.io'
@@ -12,9 +14,9 @@ const allowedOrigins = (process.env.FRONTEND_ORIGINS || 'http://localhost:5173,h
   .map((origin) => origin.trim())
   .filter(Boolean)
 
-const app = express()
-const httpServer = createServer(app)
-const io = new Server(httpServer, {
+export const app = express()
+export const httpServer = createServer(app)
+export const io = new Server(httpServer, {
   cors: { origin: allowedOrigins },
 })
 
@@ -640,15 +642,16 @@ io.on('connection', (socket) => {
   })
 })
 
-const shutdown = () => {
-  io.close(() => {
-    db.close()
-    process.exit(0)
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const shutdown = () => {
+    io.close(() => {
+      db.close()
+      process.exit(0)
+    })
+  }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+  httpServer.listen(port, () => {
+    console.log(`Tomilama API listening on http://localhost:${port}`)
   })
 }
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
-
-httpServer.listen(port, () => {
-  console.log(`Tomilama API listening on http://localhost:${port}`)
-})

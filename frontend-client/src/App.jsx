@@ -142,20 +142,19 @@ function Modal({ title, subtitle, onClose, children, className = '' }) {
 function ConversationPicker({ token, mode, onClose, onCreated }) {
   const [query, setQuery] = useState('')
   const [title, setTitle] = useState('')
-  const [people, setPeople] = useState([])
+  const [peopleResult, setPeopleResult] = useState({ query: '', users: [] })
   const [selected, setSelected] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const people = peopleResult.query === query.trim() ? peopleResult.users : []
 
   useEffect(() => {
-    if (query.trim().length < 2) {
-      setPeople([])
-      return undefined
-    }
+    if (query.trim().length < 2) return undefined
     let active = true
+    const searchQuery = query.trim()
     const timer = setTimeout(() => {
-      api(`/users?q=${encodeURIComponent(query.trim())}`, token)
-        .then((result) => { if (active) setPeople(result.users) })
+      api(`/users?q=${encodeURIComponent(searchQuery)}`, token)
+        .then((result) => { if (active) setPeopleResult({ query: searchQuery, users: result.users }) })
         .catch((requestError) => { if (active) setError(requestError.message) })
     }, 180)
     return () => { active = false; clearTimeout(timer) }
@@ -217,21 +216,20 @@ function ConversationPicker({ token, mode, onClose, onCreated }) {
 
 function AddMemberModal({ token, conversation, onClose, onUpdated }) {
   const [query, setQuery] = useState('')
-  const [people, setPeople] = useState([])
+  const [peopleResult, setPeopleResult] = useState({ query: '', users: [] })
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const people = peopleResult.query === query.trim()
+    ? peopleResult.users.filter((person) => !conversation.members.some((member) => member.id === person.id))
+    : []
 
   useEffect(() => {
-    if (query.trim().length < 2) {
-      setPeople([])
-      return undefined
-    }
+    if (query.trim().length < 2) return undefined
     let active = true
+    const searchQuery = query.trim()
     const timer = setTimeout(() => {
-      api(`/users?q=${encodeURIComponent(query.trim())}`, token)
-        .then((result) => {
-          if (active) setPeople(result.users.filter((person) => !conversation.members.some((member) => member.id === person.id)))
-        })
+      api(`/users?q=${encodeURIComponent(searchQuery)}`, token)
+        .then((result) => { if (active) setPeopleResult({ query: searchQuery, users: result.users }) })
         .catch((requestError) => { if (active) setError(requestError.message) })
     }, 180)
     return () => { active = false; clearTimeout(timer) }
@@ -277,10 +275,6 @@ function CallOverlay({ call, socket, onClose, notify }) {
   const [remotePeers, setRemotePeers] = useState([])
   const peerConnections = useRef(new Map())
   const pendingCandidates = useRef(new Map())
-  const callRef = useRef(call)
-  callRef.current = call
-  const notifyRef = useRef(notify)
-  notifyRef.current = notify
 
   const makePeer = useCallback((socketId, peerUser) => {
     const existing = peerConnections.current.get(socketId)
@@ -288,9 +282,9 @@ function CallOverlay({ call, socket, onClose, notify }) {
     const connection = new RTCPeerConnection({
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     })
-    callRef.current.stream.getTracks().forEach((track) => connection.addTrack(track, callRef.current.stream))
+    call.stream.getTracks().forEach((track) => connection.addTrack(track, call.stream))
     connection.onicecandidate = (event) => {
-      if (event.candidate) socket.emit('call:signal', { callId: callRef.current.callId, toSocketId: socketId, candidate: event.candidate })
+      if (event.candidate) socket.emit('call:signal', { callId: call.callId, toSocketId: socketId, candidate: event.candidate })
     }
     connection.ontrack = (event) => {
       const stream = event.streams[0]
@@ -300,13 +294,15 @@ function CallOverlay({ call, socket, onClose, notify }) {
         : [...current, { socketId, user: peerUser, stream }])
     }
     connection.onconnectionstatechange = () => {
-      if (connection.connectionState === 'failed') notifyRef.current('The connection failed. Check your network and try again.')
+      if (connection.connectionState === 'failed') notify('The connection failed. Check your network and try again.')
     }
     peerConnections.current.set(socketId, connection)
     return connection
-  }, [socket])
+  }, [call.callId, call.stream, notify, socket])
 
   useEffect(() => {
+    const connections = peerConnections.current
+    const candidates = pendingCandidates.current
     async function offerToPeer(peer) {
       const connection = makePeer(peer.socketId, peer.user)
       const offer = await connection.createOffer()
@@ -333,7 +329,7 @@ function CallOverlay({ call, socket, onClose, notify }) {
           else pendingCandidates.current.set(fromSocketId, [...(pendingCandidates.current.get(fromSocketId) || []), candidate])
         }
       } catch {
-        notifyRef.current('Couldn’t establish the call connection. Please try again.')
+        notify('Couldn’t establish the call connection. Please try again.')
       }
     }
     function peerJoined(peer) {
@@ -349,18 +345,17 @@ function CallOverlay({ call, socket, onClose, notify }) {
     socket.on('call:signal', receiveSignal)
     socket.on('call:peer-joined', peerJoined)
     socket.on('call:peer-left', peerLeft)
-    for (const peer of call.peers || []) void offerToPeer(peer).catch(() => notifyRef.current('Couldn’t start the call. Please try again.'))
+    for (const peer of call.peers || []) void offerToPeer(peer).catch(() => notify('Couldn’t start the call. Please try again.'))
 
     return () => {
       socket.off('call:signal', receiveSignal)
       socket.off('call:peer-joined', peerJoined)
       socket.off('call:peer-left', peerLeft)
-      for (const peer of peerConnections.current.values()) peer.close()
-      peerConnections.current.clear()
-      pendingCandidates.current.clear()
-      setRemotePeers([])
+      for (const peer of connections.values()) peer.close()
+      connections.clear()
+      candidates.clear()
     }
-  }, [call.callId, call.peers, makePeer, socket])
+  }, [call.callId, call.peers, makePeer, notify, socket])
 
   const onError = useCallback((error) => notify(error), [notify])
   const isVideo = call.type === 'video'
@@ -422,9 +417,9 @@ function App() {
   const messagesAreaRef = useRef(null)
   const toastTimerRef = useRef(null)
 
-  activeIdRef.current = activeId
-  userRef.current = user
-  soundEnabledRef.current = soundEnabled
+  useEffect(() => { activeIdRef.current = activeId }, [activeId])
+  useEffect(() => { userRef.current = user }, [user])
+  useEffect(() => { soundEnabledRef.current = soundEnabled }, [soundEnabled])
 
   const notify = useCallback((text) => {
     setToast(text)
@@ -434,7 +429,6 @@ function App() {
 
   useEffect(() => {
     if (!token) {
-      setBooting(false)
       return undefined
     }
     let active = true
@@ -545,10 +539,7 @@ function App() {
   }), [conversations, filter, search])
 
   useEffect(() => {
-    if (!activeId || !token) {
-      setMessages([])
-      return undefined
-    }
+    if (!activeId || !token) return undefined
     let active = true
     api(`/conversations/${activeId}/messages`, token)
       .then(({ messages: result }) => {
@@ -590,6 +581,7 @@ function App() {
   async function openConversation(conversation) {
     setActiveId(conversation.id)
     activeIdRef.current = conversation.id
+    setMessages([])
     setView('chats')
     setConversations((current) => current.map((item) => item.id === conversation.id ? { ...item, unreadCount: 0 } : item))
   }
@@ -753,7 +745,7 @@ function App() {
         {view === 'chats' && activeConversation ? (
           <>
             <header className="conversation-header">
-              <button className="mobile-back icon-button" onClick={() => { setActiveId(''); setView('chats') }} aria-label="Back to conversations"><Icon name="back" /></button>
+              <button className="mobile-back icon-button" onClick={() => { setActiveId(''); activeIdRef.current = ''; setMessages([]); setView('chats') }} aria-label="Back to conversations"><Icon name="back" /></button>
               <Avatar name={activeConversation.title} size="medium" online={activeConversation.type === 'direct' && activeConversation.members.find((member) => member.id !== user.id)?.online} />
               <button className="conversation-title" onClick={() => activeConversation.type === 'group' ? setModal('members') : setModal('details')}>
                 <strong>{activeConversation.title}</strong>
