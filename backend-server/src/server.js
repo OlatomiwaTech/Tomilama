@@ -194,7 +194,7 @@ app.post('/api/auth/register', (request, response) => {
       user: { id: user.id, username: user.username, displayName: user.displayName },
     })
   } catch (error) {
-    if (error.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+    if (error.errcode === 2067 || error.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
       response.status(409).json({ error: 'That username is already taken.' })
       return
     }
@@ -290,12 +290,12 @@ app.post('/api/conversations/direct', authenticate, (request, response) => {
         addMember.run(id, otherUser.id, createdAt, null)
       })
     } catch (error) {
-      if (error.code !== 'ERR_SQLITE_CONSTRAINT_UNIQUE') throw error
+      if (error.errcode !== 2067 && error.code !== 'ERR_SQLITE_CONSTRAINT_UNIQUE') throw error
     }
     conversation = db.prepare('SELECT * FROM conversations WHERE direct_key = ?').get(directKey)
   }
 
-  io.to(conversationRoom(conversation.id)).emit('conversation:updated', {
+  io.to(`user:${otherUser.id}`).emit('conversation:created', {
     conversation: serializeConversation(conversation, otherUser.id),
   })
   response.status(201).json({ conversation: serializeConversation(conversation, request.user.id) })
@@ -537,7 +537,7 @@ io.on('connection', (socket) => {
     socket.join(conversationRoom(conversationId))
   })
 
-  socket.on('call:start', ({ conversationId, type }, acknowledge = () => {}) => {
+  socket.on('call:start', ({ conversationId, type } = {}, acknowledge = () => {}) => {
     if (typeof conversationId !== 'string' || callMembershipError(socket, conversationId)) {
       acknowledge({ error: 'This conversation is unavailable.' })
       return
@@ -563,7 +563,7 @@ io.on('connection', (socket) => {
     acknowledge({ callId })
   })
 
-  socket.on('call:join', ({ conversationId, callId }, acknowledge = () => {}) => {
+  socket.on('call:join', ({ conversationId, callId } = {}, acknowledge = () => {}) => {
     const call = activeCalls.get(callId)
     if (!call || call.conversationId !== conversationId || callMembershipError(socket, conversationId)) {
       acknowledge({ error: 'This call has ended or is unavailable.' })
@@ -579,12 +579,11 @@ io.on('connection', (socket) => {
       })
       .filter(Boolean)
     socket.join(room)
-    socket.emit('call:peers', { callId, peers })
     socket.to(room).emit('call:peer-joined', { callId, socketId: socket.id, user: publicUser(user) })
-    acknowledge({ ok: true })
+    acknowledge({ ok: true, peers })
   })
 
-  socket.on('call:signal', ({ callId, toSocketId, description, candidate }) => {
+  socket.on('call:signal', ({ callId, toSocketId, description, candidate } = {}) => {
     const target = io.sockets.sockets.get(toSocketId)
     if (!activeCalls.has(callId) || socket.data.callId !== callId || target?.data.callId !== callId) return
     if (!description && !candidate) return
@@ -596,13 +595,20 @@ io.on('connection', (socket) => {
     })
   })
 
-  socket.on('call:decline', ({ callId }) => {
+  socket.on('call:decline', ({ callId } = {}) => {
     const call = activeCalls.get(callId)
     if (!call || !isConversationMember(user.id, call.conversationId)) return
     io.to(conversationRoom(call.conversationId)).emit('call:declined', { callId, user: publicUser(user) })
+    const memberCount = db.prepare(`
+      SELECT COUNT(*) AS count FROM conversation_members WHERE conversation_id = ?
+    `).get(call.conversationId).count
+    if (memberCount <= 2) {
+      activeCalls.delete(callId)
+      io.to(conversationRoom(call.conversationId)).emit('call:ended', { callId })
+    }
   })
 
-  socket.on('call:leave', ({ callId }) => {
+  socket.on('call:leave', ({ callId } = {}) => {
     const call = activeCalls.get(callId)
     if (!call) return
     socket.leave(callRoom(callId))
@@ -610,6 +616,7 @@ io.on('connection', (socket) => {
     socket.to(callRoom(callId)).emit('call:peer-left', { callId, socketId: socket.id })
     if (call.hostId === user.id) {
       io.to(callRoom(callId)).emit('call:ended', { callId })
+      io.to(conversationRoom(call.conversationId)).emit('call:ended', { callId })
       activeCalls.delete(callId)
     }
   })
@@ -625,6 +632,7 @@ io.on('connection', (socket) => {
     const call = activeCalls.get(socket.data.callId)
     if (call && call.hostId === user.id) {
       io.to(callRoom(socket.data.callId)).emit('call:ended', { callId: socket.data.callId })
+      io.to(conversationRoom(call.conversationId)).emit('call:ended', { callId: socket.data.callId })
       activeCalls.delete(socket.data.callId)
     } else if (call) {
       socket.to(callRoom(socket.data.callId)).emit('call:peer-left', { callId: socket.data.callId, socketId: socket.id })

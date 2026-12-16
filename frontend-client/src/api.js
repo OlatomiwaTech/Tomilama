@@ -20,5 +20,6 @@ export function connectSocket(token) {
   return import('socket.io-client').then(({ io }) => io(apiBase || window.location.origin, {
     auth: { token },
     transports: ['websocket', 'polling'],
+    autoConnect: false,
   }))
 }
