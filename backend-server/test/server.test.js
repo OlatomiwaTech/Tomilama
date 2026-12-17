@@ -42,6 +42,13 @@ async function request(path, token, options = {}) {
   }
 }
 
+async function requestImage(path, token) {
+  const response = await fetch(`${baseUrl}/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  return { status: response.status, type: response.headers.get('content-type'), bytes: Buffer.from(await response.arrayBuffer()) }
+}
+
 async function register(username, displayName) {
   const result = await request('/auth/register', null, {
     method: 'POST',
@@ -55,6 +62,7 @@ test('accounts, direct and group conversations, messages, read state, and status
   const alice = await register('alice', 'Alice Smith')
   const bob = await register('bob', 'Bob Jones')
   const chris = await register('chris', 'Chris Lee')
+  const png = { mimeType: 'image/png', data: 'iVBORw0KGgo=' }
 
   assert.equal((await request('/conversations')).status, 401)
   assert.equal((await request('/auth/register', null, {
@@ -65,6 +73,15 @@ test('accounts, direct and group conversations, messages, read state, and status
   const search = await request('/users?q=bob', alice.token)
   assert.equal(search.status, 200)
   assert.equal(search.body.users[0].username, 'bob')
+
+  const avatar = await request('/me/avatar', alice.token, {
+    method: 'PUT',
+    body: { image: png },
+  })
+  assert.equal(avatar.status, 200)
+  assert.match(avatar.body.user.avatarUrl, /^\/users\/.+\/avatar\?v=/)
+  assert.equal((await requestImage(avatar.body.user.avatarUrl, bob.token)).status, 200)
+  assert.equal((await requestImage(avatar.body.user.avatarUrl, chris.token)).type, 'image/png')
 
   const direct = await request('/conversations/direct', alice.token, {
     method: 'POST',
@@ -89,6 +106,23 @@ test('accounts, direct and group conversations, messages, read state, and status
   const read = await request('/conversations', bob.token)
   assert.equal(read.body.conversations[0].unreadCount, 0)
 
+  const photo = await request(`/conversations/${direct.body.conversation.id}/messages`, alice.token, {
+    method: 'POST',
+    body: { body: 'A little photo', image: png },
+  })
+  assert.equal(photo.status, 201)
+  assert.equal(photo.body.message.hasImage, true)
+  const photoBytes = await requestImage(photo.body.message.imageUrl, bob.token)
+  assert.equal(photoBytes.status, 200)
+  assert.equal(photoBytes.type, 'image/png')
+  assert.deepEqual(photoBytes.bytes, Buffer.from(png.data, 'base64'))
+  assert.equal((await requestImage(photo.body.message.imageUrl, chris.token)).status, 404)
+  const invalidImage = await request(`/conversations/${direct.body.conversation.id}/messages`, alice.token, {
+    method: 'POST',
+    body: { image: { ...png, mimeType: 'image/jpeg' } },
+  })
+  assert.equal(invalidImage.status, 400)
+
   const group = await request('/conversations/groups', alice.token, {
     method: 'POST',
     body: { title: 'Weekend plans', usernames: ['bob'] },
@@ -108,6 +142,19 @@ test('accounts, direct and group conversations, messages, read state, and status
   assert.equal(postedStatus.status, 201)
   const statusList = await request('/statuses', bob.token)
   assert.equal(statusList.body.statuses[0].body, 'Out for a walk.')
+  const photoStatus = await request('/statuses', alice.token, {
+    method: 'POST',
+    body: { image: png },
+  })
+  assert.equal(photoStatus.status, 201)
+  assert.equal(photoStatus.body.status.hasImage, true)
+  const statusImage = await requestImage(photoStatus.body.status.imageUrl, bob.token)
+  assert.equal(statusImage.status, 200)
+  assert.equal(statusImage.type, 'image/png')
+  assert.deepEqual(statusImage.bytes, Buffer.from(png.data, 'base64'))
+
+  const removedAvatar = await request('/me/avatar', alice.token, { method: 'DELETE' })
+  assert.equal(removedAvatar.body.user.avatarUrl, null)
 
   assert.equal((await request('/auth/session', alice.token, { method: 'DELETE' })).status, 204)
   assert.equal((await request('/conversations', alice.token)).status, 401)

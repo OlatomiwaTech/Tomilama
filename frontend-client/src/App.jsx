@@ -488,6 +488,10 @@ function App() {
   const audioContextRef = useRef(null)
   const messagesAreaRef = useRef(null)
   const imageInputRef = useRef(null)
+
+  useEffect(() => () => {
+    if (imageDraft?.preview) URL.revokeObjectURL(imageDraft.preview)
+  }, [imageDraft])
   const toastTimerRef = useRef(null)
 
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
@@ -832,10 +836,10 @@ function App() {
             </div>
             <div className="conversation-list">
               {filteredConversations.map((conversation) => <button key={conversation.id} className={`conversation-row ${activeId === conversation.id ? 'active' : ''}`} onClick={() => openConversation(conversation)}>
-                <Avatar name={conversation.title} size="large" online={conversation.type === 'direct' && conversation.members.find((member) => member.id !== user.id)?.online} avatarUrl={conversation.type === 'direct' ? conversation.members.find((member) => member.id !== user.id)?.avatarUrl : null} token={token} />
+                    <Avatar name={conversation.title} size="large" online={conversation.type === 'direct' && conversation.members.find((member) => member.id !== user.id)?.online} avatarUrl={conversation.type === 'direct' ? conversation.members.find((member) => member.id !== user.id)?.avatarUrl : null} token={token} />
                 <span className="conversation-copy">
                   <span className="conversation-row-top"><strong>{conversation.title}</strong><time>{shortTime(conversation.lastMessage?.createdAt || conversation.createdAt)}</time></span>
-                  <span className="conversation-row-bottom"><span>{conversation.type === 'group' && conversation.lastMessage ? `${conversation.lastMessage.senderId === user.id ? 'You' : conversation.lastMessage.senderName}: ` : ''}{conversation.lastMessage?.body || (conversation.type === 'group' ? `${conversation.members.length} members` : 'Start a conversation')}</span>{conversation.unreadCount > 0 && <i>{conversation.unreadCount}</i>}</span>
+                  <span className="conversation-row-bottom"><span>{conversation.type === 'group' && conversation.lastMessage ? `${conversation.lastMessage.senderId === user.id ? 'You' : conversation.lastMessage.senderName}: ` : ''}{conversation.lastMessage?.hasImage ? '📷 Photo' : conversation.lastMessage?.body || (conversation.type === 'group' ? `${conversation.members.length} members` : 'Start a conversation')}</span>{conversation.unreadCount > 0 && <i>{conversation.unreadCount}</i>}</span>
                 </span>
               </button>)}
               {!filteredConversations.length && <div className="empty-list"><Icon name="chat" size={25} /><strong>{conversations.length ? 'No matching conversations' : 'No conversations yet'}</strong><span>{conversations.length ? 'Try another search or filter.' : 'Start a chat with someone by username.'}</span>{!conversations.length && <button onClick={() => setModal('direct')}>Find people</button>}</div>}
@@ -852,7 +856,7 @@ function App() {
         ) : (
           <div className="side-panel-list call-list">
             <p className="list-label">START A CALL</p>
-            {conversations.map((conversation) => <div className="call-contact-row" key={conversation.id}><Avatar name={conversation.title} size="large" /><span><strong>{conversation.title}</strong><small>{conversation.type === 'group' ? `${conversation.members.length} members` : conversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'voice or video call'}</small></span><button className="icon-button" onClick={() => startCall('audio', conversation)} aria-label={`Call ${conversation.title}`}><Icon name="phone" size={18} /></button><button className="icon-button" onClick={() => startCall('video', conversation)} aria-label={`Video call ${conversation.title}`}><Icon name="video" size={18} /></button></div>)}
+            {conversations.map((conversation) => <div className="call-contact-row" key={conversation.id}><Avatar name={conversation.title} size="large" avatarUrl={conversation.type === 'direct' ? conversation.members.find((member) => member.id !== user.id)?.avatarUrl : null} token={token} /><span><strong>{conversation.title}</strong><small>{conversation.type === 'group' ? `${conversation.members.length} members` : conversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'voice or video call'}</small></span><button className="icon-button" onClick={() => startCall('audio', conversation)} aria-label={`Call ${conversation.title}`}><Icon name="phone" size={18} /></button><button className="icon-button" onClick={() => startCall('video', conversation)} aria-label={`Video call ${conversation.title}`}><Icon name="video" size={18} /></button></div>)}
             {!conversations.length && <p className="quiet-note">Start a conversation first, then call from its chat.</p>}
           </div>
         )}
@@ -910,7 +914,7 @@ function App() {
       {modal === 'status' && <StatusComposer token={token} onClose={() => setModal('')} onPosted={(status) => setStatuses((current) => [status, ...current.filter((item) => item.userId !== status.userId)])} notify={notify} />}
       {modal.startsWith('status:') && <StatusViewer status={statuses.find((status) => status.id === modal.slice(7))} userId={user.id} token={token} onClose={() => setModal('')} onDeleted={(id) => setStatuses((current) => current.filter((status) => status.id !== id))} notify={notify} />}
       {modal === 'members' && activeConversation && <AddMemberModal token={token} conversation={activeConversation} onClose={() => setModal('')} onUpdated={(conversation) => { setConversations((current) => current.map((item) => item.id === conversation.id ? conversation : item)); socket?.emit('conversation:join', conversation.id) }} />}
-      {modal === 'details' && activeConversation && <Modal title={activeConversation.title} subtitle={`@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`} onClose={() => setModal('')}><div className="detail-card"><Avatar name={activeConversation.title} size="detail-avatar" online={activeConversation.members.find((member) => member.id !== user.id)?.online} /><strong>{activeConversation.title}</strong><span>{activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'on Tomilama'}</span></div></Modal>}
+      {modal === 'details' && activeConversation && <Modal title={activeConversation.title} subtitle={`@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`} onClose={() => setModal('')}><div className="detail-card"><Avatar name={activeConversation.title} size="detail-avatar" avatarUrl={activeConversation.members.find((member) => member.id !== user.id)?.avatarUrl} token={token} online={activeConversation.members.find((member) => member.id !== user.id)?.online} /><strong>{activeConversation.title}</strong><span>{activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'on Tomilama'}</span></div></Modal>}
       {modal === 'profile' && <ProfileModal token={token} user={user} onClose={() => setModal('')} onUpdated={updateProfile} onSignOut={signOut} notify={notify} />}
       {modal.startsWith('image:') && <ImageLightbox token={token} message={messages.find((item) => item.id === modal.slice(6))} onClose={() => setModal('')} />}
       {incomingCall && !call && <IncomingCall call={{ ...incomingCall, conversation: conversations.find((item) => item.id === incomingCall.conversationId) || { id: incomingCall.conversationId, title: incomingCall.caller.displayName } }} onAccept={() => startCall(incomingCall.type, conversations.find((item) => item.id === incomingCall.conversationId), incomingCall)} onDecline={declineCall} />}
@@ -920,18 +924,87 @@ function App() {
   )
 }
 
+function ProfileModal({ token, user, onClose, onUpdated, onSignOut, notify }) {
+  const [busy, setBusy] = useState(false)
+
+  async function changePhoto(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setBusy(true)
+    try {
+      const image = await prepareImage(file)
+      const result = await api('/me/avatar', token, { method: 'PUT', body: { image } })
+      onUpdated(result.user)
+      notify('Profile photo updated.')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removePhoto() {
+    setBusy(true)
+    try {
+      const result = await api('/me/avatar', token, { method: 'DELETE' })
+      onUpdated(result.user)
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Your profile" subtitle="Make your account easy for friends to recognize." onClose={onClose}>
+      <div className="profile-card">
+        <Avatar name={user.displayName} size="detail-avatar" avatarUrl={user.avatarUrl} token={token} />
+        <strong>{user.displayName}</strong>
+        <span>@{user.username}</span>
+      </div>
+      <label className="primary-button profile-photo-button">
+        {busy ? 'Saving…' : user.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}
+        <input className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={changePhoto} />
+      </label>
+      {user.avatarUrl && <button className="text-button remove-photo-button" onClick={removePhoto} disabled={busy}>Remove photo</button>}
+      <button className="profile-sign-out" onClick={onSignOut}><Icon name="logOut" size={16} />Sign out</button>
+    </Modal>
+  )
+}
+
 function StatusComposer({ token, onClose, onPosted, notify }) {
   const [body, setBody] = useState('')
+  const [image, setImage] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const fileInputRef = useRef(null)
+
+  useEffect(() => () => {
+    if (image?.preview) URL.revokeObjectURL(image.preview)
+  }, [image])
+
+  async function chooseImage(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      setImage({ data: await prepareImage(file), preview: URL.createObjectURL(file) })
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
-    if (!body.trim()) return
+    if (!body.trim() && !image) return
     setBusy(true)
     setError('')
     try {
-      const result = await api('/statuses', token, { method: 'POST', body: { body: body.trim() } })
+      const result = await api('/statuses', token, {
+        method: 'POST',
+        body: { body: body.trim(), ...(image ? { image: image.data } : {}) },
+      })
       onPosted(result.status)
       onClose()
     } catch (requestError) {
@@ -941,7 +1014,21 @@ function StatusComposer({ token, onClose, onPosted, notify }) {
     }
   }
 
-  return <Modal title="Share a status" subtitle="Your update disappears after 24 hours." onClose={onClose}><form className="status-form" onSubmit={submit}><textarea autoFocus maxLength={500} placeholder="What’s on your mind?" value={body} onChange={(event) => setBody(event.target.value)} /><span>{body.length}/500</span>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button modal-submit" disabled={!body.trim() || busy}>{busy ? 'Sharing…' : 'Share status'}</button></form></Modal>
+  return (
+    <Modal title="Share a status" subtitle="Your update disappears after 24 hours." onClose={onClose}>
+      <form className="status-form" onSubmit={submit}>
+        <textarea autoFocus maxLength={500} placeholder="What’s on your mind?" value={body} onChange={(event) => setBody(event.target.value)} />
+        {image && <div className="status-image-preview"><img src={image.preview} alt="Status image preview" /><button type="button" onClick={() => setImage(null)} aria-label="Remove status image"><Icon name="close" size={16} /></button></div>}
+        <div className="status-form-actions">
+          <input ref={fileInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseImage} />
+          <button type="button" className="text-button" onClick={() => fileInputRef.current?.click()}><Icon name="image" size={16} />Add photo</button>
+          <span>{body.length}/500</span>
+        </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="primary-button modal-submit" disabled={(!body.trim() && !image) || busy}>{busy ? 'Sharing…' : 'Share status'}</button>
+      </form>
+    </Modal>
+  )
 }
 
 function StatusViewer({ status, userId, token, onClose, onDeleted, notify }) {
@@ -955,7 +1042,18 @@ function StatusViewer({ status, userId, token, onClose, onDeleted, notify }) {
     }
   }
   if (!status) return null
-  return <div className="status-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="status-viewer" role="dialog" aria-label={`${status.displayName}'s status`}><header><Avatar name={status.displayName} size="small" /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span><button className="icon-button" onClick={onClose} aria-label="Close status"><Icon name="close" /></button></header><div className="status-viewer-body"><p>{status.body}</p></div>{status.userId === userId && <button className="delete-status" onClick={deleteStatus}>Delete status</button>}</section></div>
+  return <div className="status-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className={`status-viewer ${status.hasImage ? 'has-status-image' : ''}`} role="dialog" aria-label={`${status.displayName}'s status`}><header><Avatar name={status.displayName} size="small" avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span><button className="icon-button" onClick={onClose} aria-label="Close status"><Icon name="close" /></button></header><div className="status-viewer-body">{status.hasImage && <ProtectedImage src={status.imageUrl} token={token} alt="Status photo" className="status-photo" />}{status.body && <p>{status.body}</p>}</div>{status.userId === userId && <button className="delete-status" onClick={deleteStatus}>Delete status</button>}</section></div>
+}
+
+function ImageLightbox({ token, message, onClose }) {
+  if (!message?.hasImage) return null
+  return (
+    <div className="image-lightbox" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+      <button className="icon-button lightbox-close" onClick={onClose} aria-label="Close image"><Icon name="close" /></button>
+      <ProtectedImage src={message.imageUrl} token={token} alt="Full-size image shared in chat" className="lightbox-image" />
+      {message.body && <p>{message.body}</p>}
+    </div>
+  )
 }
 
 export default App

@@ -264,3 +264,48 @@ button.person-result:hover { background: #f5f6f6; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.avatar { overflow: hidden; }
+.avatar-photo { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.avatar .presence-dot { z-index: 2; }
+.image-fallback { display: grid; place-items: center; padding: 8px; color: #667781; background: #f0f2f5; font-size: 10px; }
+.avatar .image-fallback { inset: 0; padding: 0; overflow: hidden; color: transparent; font-size: 0; }
+.profile-avatar-button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.attach-image-button { flex: 0 0 36px; }
+.message-image-button { display: block; max-width: min(390px, 62vw); margin: 0 0 4px; padding: 0; overflow: hidden; border: 0; border-radius: 4px; background: #e9edef; }
+.message-image { display: block; width: 100%; max-height: 310px; object-fit: cover; }
+.message-image-button .image-fallback { width: 260px; min-height: 120px; }
+.image-draft { position: absolute; z-index: 2; bottom: 69px; left: 18px; display: flex; align-items: center; gap: 9px; max-width: calc(100% - 36px); padding: 7px; border: 1px solid #dfe3e7; border-radius: 7px; color: #54656f; background: white; box-shadow: 0 2px 8px #111b211c; font-size: 10px; }
+.image-draft img { width: 42px; height: 42px; border-radius: 4px; object-fit: cover; }
+.image-draft span { overflow: hidden; max-width: 220px; text-overflow: ellipsis; white-space: nowrap; }
+.image-draft button { display: grid; place-items: center; width: 27px; height: 27px; border: 0; border-radius: 50%; color: #54656f; background: #f0f2f5; }
+.send-button:disabled { cursor: wait; opacity: .7; }
+.send-spinner { width: 16px; height: 16px; border: 2px solid #ffffff70; border-top-color: white; border-radius: 50%; animation: send-spin .7s linear infinite; }
+@keyframes send-spin { to { transform: rotate(360deg); } }
+.profile-card { display: flex; align-items: center; flex-direction: column; gap: 6px; padding: 7px 0 18px; }
+.profile-card strong { margin-top: 5px; color: #202c33; font-size: 14px; font-weight: 500; }
+.profile-card > span:last-child { color: #667781; font-size: 10px; }
+.profile-photo-button { position: relative; display: flex; width: fit-content; align-items: center; justify-content: center; margin: 0 auto; padding: 0 16px; overflow: hidden; }
+.text-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 0; border: 0; color: #008f73; background: transparent; font-size: 10px; }
+.remove-photo-button { display: block; margin: 6px auto 0; color: #b34a4a; }
+.profile-sign-out { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 16px; padding: 11px 0 0; border: 0; border-top: 1px solid #e9edef; color: #667781; background: transparent; font-size: 10px; }
+.status-form-actions { display: flex; align-items: center; justify-content: space-between; }
+.status-form-actions > span { color: #86959e; font-size: 9px; }
+.status-image-preview { position: relative; margin-top: 9px; }
+.status-image-preview img { display: block; width: 100%; max-height: 190px; border-radius: 5px; object-fit: cover; }
+.status-image-preview button { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 50%; color: white; background: #111b21aa; }
+.status-viewer.has-status-image { background: #111b21; }
+.status-viewer.has-status-image::before { display: none; }
+.status-viewer.has-status-image .status-viewer-body { overflow: hidden; margin: 15px -18px; }
+.status-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.status-viewer.has-status-image .status-viewer-body p { z-index: 1; background: #111b216e; }
+.image-lightbox { position: fixed; z-index: 15; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 40px 20px 20px; background: #081216ed; }
+.lightbox-close { position: absolute; top: 12px; right: 13px; color: white; }
+.lightbox-image { max-width: min(92vw, 1100px); max-height: 84vh; object-fit: contain; }
+.image-lightbox > p { max-width: 75vw; margin: 0; color: white; font-size: 12px; text-align: center; }
+@media (max-width: 700px) {
+  .image-draft { bottom: 64px; left: 8px; }
+  .message-image-button { max-width: 72vw; }
+  .message-image { max-height: 250px; }
+  .status-viewer.has-status-image .status-viewer-body { margin-right: -18px; margin-left: -18px; }
+}
