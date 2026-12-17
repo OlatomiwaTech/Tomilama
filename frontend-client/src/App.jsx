@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, connectSocket } from './api'
+import { api, apiBlob, connectSocket } from './api'
 import './App.css'
 
 function Icon({ name, size = 20 }) {
@@ -23,6 +23,7 @@ function Icon({ name, size = 20 }) {
     userPlus: <><path d="M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6m3-3h-6" /></>,
     logOut: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5m5 5H9" /></>,
     status: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></>,
+    image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.chat}</svg>
 }
@@ -31,7 +32,36 @@ function initials(name = '?') {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
 }
 
-function Avatar({ name, size = 'regular', online = false, story = false }) {
+function ProtectedImage({ src, token, alt = '', className = '' }) {
+  const [objectUrl, setObjectUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!src || !token) return undefined
+    let active = true
+    let nextObjectUrl = ''
+    apiBlob(src, token)
+      .then((blob) => {
+        if (!active) return
+        nextObjectUrl = URL.createObjectURL(blob)
+        setObjectUrl(nextObjectUrl)
+        setFailed(false)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+      if (nextObjectUrl) URL.revokeObjectURL(nextObjectUrl)
+    }
+  }, [src, token])
+
+  if (!src) return null
+  if (!objectUrl) return failed ? <span className={`image-fallback ${className}`}>Image unavailable</span> : null
+  return <img className={className} src={objectUrl} alt={alt} />
+}
+
+function Avatar({ name, size = 'regular', online = false, story = false, avatarUrl, token }) {
   const background = useMemo(() => {
     const palette = ['#d6e8df', '#f0d9ce', '#dce3f2', '#f0e2b9', '#e7d8ed', '#cfe5ea', '#ead8dc']
     const key = name || '?'
@@ -41,6 +71,7 @@ function Avatar({ name, size = 'regular', online = false, story = false }) {
   return (
     <span className={`avatar avatar-${size} ${story ? 'avatar-story-ring' : ''}`} style={{ backgroundColor: background }}>
       <span>{initials(name)}</span>
+      {avatarUrl && <ProtectedImage src={avatarUrl} token={token} alt="" className="avatar-photo" />}
       {online && <i className="presence-dot" />}
     </span>
   )
@@ -76,6 +107,45 @@ function messageSound(context) {
     oscillator.start(start)
     oscillator.stop(start + 0.17)
   })
+}
+
+async function prepareImage(file) {
+  const supportedTypes = ['image/jpeg', 'image/png', 'image/webp']
+  if (!supportedTypes.includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.')
+  if (file.size > 12 * 1024 * 1024) throw new Error('Choose an image smaller than 12 MB.')
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new Error('This image could not be opened. Try another JPG, PNG or WebP.')
+  }
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Image editing is unavailable in this browser.')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+
+    let blob
+    for (const quality of [0.86, 0.75, 0.64]) {
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+      if (blob?.size <= 5 * 1024 * 1024) break
+    }
+    if (!blob || blob.size > 5 * 1024 * 1024) throw new Error('This image is too large to upload.')
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    const chunkSize = 0x8000
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+    }
+    return { mimeType: blob.type, data: btoa(binary) }
+  } finally {
+    bitmap.close()
+  }
 }
 
 function AuthScreen({ onAuthenticated }) {
@@ -203,7 +273,7 @@ function ConversationPicker({ token, mode, onClose, onCreated }) {
       <div className="people-results">
         {people.map((person) => {
           const isSelected = selected.some((item) => item.id === person.id)
-          return <button key={person.id} className="person-result" onClick={() => choosePerson(person)} disabled={busy}><Avatar name={person.displayName} online={person.online} /><span><strong>{person.displayName}</strong><small>@{person.username}</small></span>{mode === 'group' ? <span className={`select-check ${isSelected ? 'checked' : ''}`}>{isSelected && <Icon name="check" size={14} />}</span> : <Icon name="chat" size={17} />}</button>
+          return <button key={person.id} className="person-result" onClick={() => choosePerson(person)} disabled={busy}><Avatar name={person.displayName} online={person.online} avatarUrl={person.avatarUrl} token={token} /><span><strong>{person.displayName}</strong><small>@{person.username}</small></span>{mode === 'group' ? <span className={`select-check ${isSelected ? 'checked' : ''}`}>{isSelected && <Icon name="check" size={14} />}</span> : <Icon name="chat" size={17} />}</button>
         })}
         {query.trim().length >= 2 && !people.length && !error && <p className="empty-results">No accounts found for “{query}”.</p>}
         {query.trim().length < 2 && <p className="empty-results">Enter at least 2 characters to search.</p>}
@@ -249,10 +319,10 @@ function AddMemberModal({ token, conversation, onClose, onUpdated }) {
 
   return (
     <Modal title={conversation.title} subtitle={`${conversation.members.length} members`} onClose={onClose}>
-      <div className="member-list">{conversation.members.map((member) => <div className="person-result" key={member.id}><Avatar name={member.displayName} online={member.online} /><span><strong>{member.displayName}</strong><small>@{member.username}{member.online ? ' · online' : ''}</small></span></div>)}</div>
+      <div className="member-list">{conversation.members.map((member) => <div className="person-result" key={member.id}><Avatar name={member.displayName} online={member.online} avatarUrl={member.avatarUrl} token={token} /><span><strong>{member.displayName}</strong><small>@{member.username}{member.online ? ' · online' : ''}</small></span></div>)}</div>
       <label className="modal-search"><Icon name="userPlus" size={18} /><input autoFocus placeholder="Add someone by username" value={query} onChange={(event) => { setQuery(event.target.value); setError('') }} /></label>
       <div className="people-results member-results">
-        {people.map((person) => <button key={person.id} className="person-result" onClick={() => addPerson(person)} disabled={Boolean(busyId)}><Avatar name={person.displayName} online={person.online} /><span><strong>{person.displayName}</strong><small>@{person.username}</small></span><span className="add-person-label">{busyId === person.id ? 'Adding…' : 'Add'}</span></button>)}
+        {people.map((person) => <button key={person.id} className="person-result" onClick={() => addPerson(person)} disabled={Boolean(busyId)}><Avatar name={person.displayName} online={person.online} avatarUrl={person.avatarUrl} token={token} /><span><strong>{person.displayName}</strong><small>@{person.username}</small></span><span className="add-person-label">{busyId === person.id ? 'Adding…' : 'Add'}</span></button>)}
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
     </Modal>
@@ -403,6 +473,8 @@ function App() {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState('')
+  const [imageDraft, setImageDraft] = useState(null)
+  const [uploadingImage, setUploadingImage] = useState(false)
   const [modal, setModal] = useState('')
   const [incomingCall, setIncomingCall] = useState(null)
   const [call, setCall] = useState(null)
@@ -415,6 +487,7 @@ function App() {
   const soundEnabledRef = useRef(soundEnabled)
   const audioContextRef = useRef(null)
   const messagesAreaRef = useRef(null)
+  const imageInputRef = useRef(null)
   const toastTimerRef = useRef(null)
 
   useEffect(() => { activeIdRef.current = activeId }, [activeId])
@@ -509,6 +582,18 @@ function App() {
           ...conversation,
           members: conversation.members.map((member) => member.id === userId ? { ...member, online } : member),
         }))))
+        client.on('profile:updated', ({ user: updatedUser }) => {
+          setConversations((current) => current.map((conversation) => ({
+            ...conversation,
+            members: conversation.members.map((member) => member.id === updatedUser.id
+              ? { ...member, avatarUrl: updatedUser.avatarUrl }
+              : member),
+          })))
+          if (userRef.current?.id === updatedUser.id) setUser((current) => ({ ...current, ...updatedUser }))
+          setStatuses((current) => current.map((status) => status.userId === updatedUser.id
+            ? { ...status, avatarUrl: updatedUser.avatarUrl }
+            : status))
+        })
         client.on('call:incoming', (incoming) => {
           if (soundEnabledRef.current) messageSound(audioContextRef.current)
           setIncomingCall(incoming)
@@ -577,6 +662,7 @@ function App() {
       setConversations([])
       setStatuses([])
       setActiveId('')
+      setImageDraft(null)
       setView('chats')
     }
   }
@@ -601,15 +687,42 @@ function App() {
   async function sendMessage(event) {
     event.preventDefault()
     const body = draft.trim()
-    if (!body || !activeConversation) return
-    setDraft('')
+    if ((!body && !imageDraft) || !activeConversation || uploadingImage) return
     try {
-      const result = await api(`/conversations/${activeConversation.id}/messages`, token, { method: 'POST', body: { body } })
+      setUploadingImage(Boolean(imageDraft))
+      const result = await api(`/conversations/${activeConversation.id}/messages`, token, {
+        method: 'POST',
+        body: { body, ...(imageDraft ? { image: imageDraft.data } : {}) },
+      })
       setMessages((current) => current.some((item) => item.id === result.message.id) ? current : [...current, result.message])
+      setDraft('')
+      setImageDraft(null)
     } catch (error) {
-      setDraft(body)
+      notify(error.message)
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  async function selectChatImage(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      setImageDraft({ data: await prepareImage(file), preview: URL.createObjectURL(file), name: file.name })
+    } catch (error) {
       notify(error.message)
     }
+  }
+
+  function updateProfile(updatedUser) {
+    setUser((current) => ({ ...current, ...updatedUser }))
+    setConversations((current) => current.map((conversation) => ({
+      ...conversation,
+      members: conversation.members.map((member) => member.id === updatedUser.id
+        ? { ...member, avatarUrl: updatedUser.avatarUrl }
+        : member),
+    })))
   }
 
   async function startCall(type, conversation = activeConversation, incoming = null) {
@@ -693,7 +806,7 @@ function App() {
         <button className={`rail-button ${view === 'calls' ? 'selected' : ''}`} onClick={() => setView('calls')} aria-label="Calls" title="Calls"><Icon name="phone" /></button>
         <button className="rail-button" onClick={toggleSound} aria-label={soundEnabled ? 'Turn message sounds off' : 'Turn message sounds on'} title={soundEnabled ? 'Message sounds on' : 'Message sounds off'}><Icon name={soundEnabled ? 'volume' : 'mute'} size={18} /></button>
         <div className="rail-spacer" />
-        <div className="rail-user" title={`Signed in as @${user.username}`}><Avatar name={user.displayName} size="small" online={connected} /><button onClick={signOut} aria-label="Sign out" title="Sign out"><Icon name="logOut" size={16} /></button></div>
+        <div className="rail-user" title={`Signed in as @${user.username}`}><button className="profile-avatar-button" onClick={() => setModal('profile')} aria-label="Edit profile"><Avatar name={user.displayName} size="small" online={connected} avatarUrl={user.avatarUrl} token={token} /></button><button onClick={signOut} aria-label="Sign out" title="Sign out"><Icon name="logOut" size={16} /></button></div>
       </aside>
 
       <section className={`sidebar ${view !== 'chats' ? 'sidebar-panel' : ''} ${view === 'chats' && activeId ? 'chat-open' : ''}`}>
@@ -708,10 +821,10 @@ function App() {
             <label className="search-field"><Icon name="search" size={17} /><input aria-label="Search conversations" placeholder="Search or start a new chat" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
             <div className="status-strip">
               <button className="status-item own-status" onClick={() => setModal('status')}>
-                <span className="status-avatar"><Avatar name={user.displayName} size="story" /><i>+</i></span>
+                <span className="status-avatar">                <Avatar name={user.displayName} size="story" avatarUrl={user.avatarUrl} token={token} /><i>+</i></span>
                 <span><strong>Your status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'Tap to update' : 'Add a status'}</small></span>
               </button>
-              {statuses.filter((status) => status.userId !== user.id).slice(0, 3).map((status) => <button className="status-item" key={status.id} onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="story" story /><span><strong>{status.displayName.split(' ')[0]}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
+              {statuses.filter((status) => status.userId !== user.id).slice(0, 3).map((status) => <button className="status-item" key={status.id} onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="story" story avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName.split(' ')[0]}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
             </div>
             <div className="chat-section-heading"><span>CONVERSATIONS</span><span>{conversations.length}</span></div>
             <div className="filter-tabs" role="tablist" aria-label="Filter conversations">
@@ -719,7 +832,7 @@ function App() {
             </div>
             <div className="conversation-list">
               {filteredConversations.map((conversation) => <button key={conversation.id} className={`conversation-row ${activeId === conversation.id ? 'active' : ''}`} onClick={() => openConversation(conversation)}>
-                <Avatar name={conversation.title} size="large" online={conversation.type === 'direct' && conversation.members.find((member) => member.id !== user.id)?.online} />
+                <Avatar name={conversation.title} size="large" online={conversation.type === 'direct' && conversation.members.find((member) => member.id !== user.id)?.online} avatarUrl={conversation.type === 'direct' ? conversation.members.find((member) => member.id !== user.id)?.avatarUrl : null} token={token} />
                 <span className="conversation-copy">
                   <span className="conversation-row-top"><strong>{conversation.title}</strong><time>{shortTime(conversation.lastMessage?.createdAt || conversation.createdAt)}</time></span>
                   <span className="conversation-row-bottom"><span>{conversation.type === 'group' && conversation.lastMessage ? `${conversation.lastMessage.senderId === user.id ? 'You' : conversation.lastMessage.senderName}: ` : ''}{conversation.lastMessage?.body || (conversation.type === 'group' ? `${conversation.members.length} members` : 'Start a conversation')}</span>{conversation.unreadCount > 0 && <i>{conversation.unreadCount}</i>}</span>
@@ -731,9 +844,9 @@ function App() {
           </>
         ) : view === 'status' ? (
           <div className="side-panel-list">
-            <button className="status-own-row" onClick={() => setModal('status')}><span className="status-avatar"><Avatar name={user.displayName} size="large" /><i>+</i></span><span><strong>My status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'Share another update' : 'Add a text update'}</small></span></button>
+            <button className="status-own-row" onClick={() => setModal('status')}><span className="status-avatar"><Avatar name={user.displayName} size="large" avatarUrl={user.avatarUrl} token={token} /><i>+</i></span><span><strong>My status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'Share another update' : 'Add an update'}</small></span></button>
             <p className="list-label">RECENT UPDATES</p>
-            {statuses.filter((status) => status.userId !== user.id).map((status) => <button key={status.id} className="status-contact-row" onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="large" story /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
+            {statuses.filter((status) => status.userId !== user.id).map((status) => <button key={status.id} className="status-contact-row" onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="large" story avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
             {!statuses.some((status) => status.userId !== user.id) && <p className="quiet-note">Updates from other people will appear here.</p>}
           </div>
         ) : (
@@ -750,7 +863,7 @@ function App() {
           <>
             <header className="conversation-header">
               <button className="mobile-back icon-button" onClick={() => { setActiveId(''); activeIdRef.current = ''; setMessages([]); setView('chats') }} aria-label="Back to conversations"><Icon name="back" /></button>
-              <Avatar name={activeConversation.title} size="medium" online={activeConversation.type === 'direct' && activeConversation.members.find((member) => member.id !== user.id)?.online} />
+              <Avatar name={activeConversation.title} size="medium" online={activeConversation.type === 'direct' && activeConversation.members.find((member) => member.id !== user.id)?.online} avatarUrl={activeConversation.type === 'direct' ? activeConversation.members.find((member) => member.id !== user.id)?.avatarUrl : null} token={token} />
               <button className="conversation-title" onClick={() => activeConversation.type === 'group' ? setModal('members') : setModal('details')}>
                 <strong>{activeConversation.title}</strong>
                 <span>{activeConversation.type === 'group' ? `${activeConversation.members.length} members` : activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : `@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`}</span>
@@ -767,17 +880,21 @@ function App() {
               {messages.map((message) => <div className={`message-row ${message.senderId === user.id ? 'mine' : ''}`} key={message.id}>
                 <div className="message-bubble">
                   {activeConversation.type === 'group' && message.senderId !== user.id && <strong className="message-sender">{message.senderName}</strong>}
-                  <p>{message.body}</p>
+                  {message.hasImage && <button className="message-image-button" onClick={() => setModal(`image:${message.id}`)} aria-label="Open shared image"><ProtectedImage src={message.imageUrl} token={token} alt="Shared in chat" className="message-image" /></button>}
+                  {message.body && <p>{message.body}</p>}
                   <span className="message-time">{messageTime(message.createdAt)}{message.senderId === user.id && <Icon name="check" size={13} />}</span>
                 </div>
               </div>)}
               {!messages.length && <div className="empty-thread"><span className="empty-chat-icon"><Icon name="chat" size={24} /></span><strong>This is the beginning of your conversation.</strong><span>Say hello to {activeConversation.title}.</span></div>}
             </div>
             <form className="message-composer" onSubmit={sendMessage}>
+              <input ref={imageInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={selectChatImage} aria-label="Choose image to send" />
+              <button type="button" className="icon-button attach-image-button" aria-label="Attach an image" title="Attach image" onClick={() => imageInputRef.current?.click()}><Icon name="image" /></button>
               <button type="button" className="icon-button emoji-button" aria-label="Add emoji" onClick={() => setDraft((current) => `${current} 😊`)}><Icon name="smile" /></button>
               <input aria-label="Type a message" placeholder="Type a message" value={draft} maxLength={4000} onChange={(event) => setDraft(event.target.value)} />
-              {draft.trim() ? <button className="send-button" type="submit" aria-label="Send message"><Icon name="send" size={18} /></button> : <span className="composer-hint">Enter to send</span>}
+              {(draft.trim() || imageDraft) ? <button className="send-button" type="submit" aria-label="Send message" disabled={uploadingImage}>{uploadingImage ? <span className="send-spinner" /> : <Icon name="send" size={18} />}</button> : <span className="composer-hint">Enter to send</span>}
             </form>
+            {imageDraft && <div className="image-draft"><img src={imageDraft.preview} alt="Selected image preview" /><span>{imageDraft.name}</span><button onClick={() => setImageDraft(null)} aria-label="Remove selected image"><Icon name="close" size={16} /></button></div>}
           </>
         ) : view === 'status' ? (
           <div className="main-empty-panel"><div className="panel-illustration"><Icon name="status" size={36} /></div><h2>Status updates</h2><p>Share a quick thought with people who have your username.</p><button className="primary-button" onClick={() => setModal('status')}>Add a status</button></div>
@@ -794,6 +911,8 @@ function App() {
       {modal.startsWith('status:') && <StatusViewer status={statuses.find((status) => status.id === modal.slice(7))} userId={user.id} token={token} onClose={() => setModal('')} onDeleted={(id) => setStatuses((current) => current.filter((status) => status.id !== id))} notify={notify} />}
       {modal === 'members' && activeConversation && <AddMemberModal token={token} conversation={activeConversation} onClose={() => setModal('')} onUpdated={(conversation) => { setConversations((current) => current.map((item) => item.id === conversation.id ? conversation : item)); socket?.emit('conversation:join', conversation.id) }} />}
       {modal === 'details' && activeConversation && <Modal title={activeConversation.title} subtitle={`@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`} onClose={() => setModal('')}><div className="detail-card"><Avatar name={activeConversation.title} size="detail-avatar" online={activeConversation.members.find((member) => member.id !== user.id)?.online} /><strong>{activeConversation.title}</strong><span>{activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'on Tomilama'}</span></div></Modal>}
+      {modal === 'profile' && <ProfileModal token={token} user={user} onClose={() => setModal('')} onUpdated={updateProfile} onSignOut={signOut} notify={notify} />}
+      {modal.startsWith('image:') && <ImageLightbox token={token} message={messages.find((item) => item.id === modal.slice(6))} onClose={() => setModal('')} />}
       {incomingCall && !call && <IncomingCall call={{ ...incomingCall, conversation: conversations.find((item) => item.id === incomingCall.conversationId) || { id: incomingCall.conversationId, title: incomingCall.caller.displayName } }} onAccept={() => startCall(incomingCall.type, conversations.find((item) => item.id === incomingCall.conversationId), incomingCall)} onDecline={declineCall} />}
       {call && socket && <CallOverlay call={call} socket={socket} onClose={closeCall} notify={notify} />}
       {toast && <div className="toast" role="status">{toast}</div>}

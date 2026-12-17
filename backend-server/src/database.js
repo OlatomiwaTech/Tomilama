@@ -17,7 +17,10 @@ db.exec(`
     display_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    last_seen_at TEXT
+    last_seen_at TEXT,
+    avatar_image BLOB,
+    avatar_mime TEXT,
+    avatar_updated_at TEXT
   );
 
   CREATE TABLE IF NOT EXISTS sessions (
@@ -31,7 +34,9 @@ db.exec(`
     type TEXT NOT NULL CHECK (type IN ('direct', 'group')),
     title TEXT,
     direct_key TEXT UNIQUE,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    image BLOB,
+    image_mime TEXT
   );
 
   CREATE TABLE IF NOT EXISTS conversation_members (
@@ -55,7 +60,9 @@ db.exec(`
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
     created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    image BLOB,
+    image_mime TEXT
   );
 
   CREATE INDEX IF NOT EXISTS messages_conversation_created
@@ -63,3 +70,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS statuses_expiry
     ON statuses(expires_at);
 `)
+
+const existingColumns = (table) => new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(({ name }) => name))
+const migrations = [
+  ['users', 'avatar_image', 'BLOB'],
+  ['users', 'avatar_mime', 'TEXT'],
+  ['users', 'avatar_updated_at', 'TEXT'],
+  ['messages', 'image', 'BLOB'],
+  ['messages', 'image_mime', 'TEXT'],
+  ['statuses', 'image', 'BLOB'],
+  ['statuses', 'image_mime', 'TEXT'],
+]
+
+for (const [table, column, type] of migrations) {
+  if (!existingColumns(table).has(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+}

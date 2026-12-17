@@ -22,6 +22,8 @@ export const io = new Server(httpServer, {
 
 const onlineSockets = new Map()
 const activeCalls = new Map()
+const maxImageBytes = 5 * 1024 * 1024
+const supportedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const now = () => new Date().toISOString()
 const hashToken = (token) => createHash('sha256').update(token).digest('hex')
 const conversationRoom = (id) => `conversation:${id}`
@@ -43,7 +45,7 @@ db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now())
 db.prepare('DELETE FROM statuses WHERE expires_at <= ?').run(now())
 
 app.use(cors({ origin: allowedOrigins }))
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '8mb' }))
 
 app.get('/api/health', (_request, response) => {
   response.json({ status: 'ok' })
@@ -54,7 +56,34 @@ function publicUser(user) {
     id: user.id,
     username: user.username,
     displayName: user.display_name,
+    avatarUrl: user.has_avatar
+      ? `/users/${user.id}/avatar?v=${encodeURIComponent(user.avatar_updated_at || '')}`
+      : null,
   }
+}
+
+function parseImage(image) {
+  if (!image || typeof image !== 'object' ||
+      typeof image.mimeType !== 'string' || !supportedImageTypes.has(image.mimeType) ||
+      typeof image.data !== 'string' || image.data.length > Math.ceil(maxImageBytes * 4 / 3) + 4) {
+    return { error: 'Choose a JPG, PNG or WebP image smaller than 5 MB.' }
+  }
+  const data = Buffer.from(image.data, 'base64')
+  if (!data.length || data.length > maxImageBytes ||
+      data.toString('base64').replace(/=+$/, '') !== image.data.replace(/=+$/, '')) {
+    return { error: 'The image is invalid or larger than 5 MB.' }
+  }
+  const signatures = {
+    'image/jpeg': data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff,
+    'image/png': data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/webp': data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP',
+  }
+  if (!signatures[image.mimeType]) return { error: 'That image file is not valid. Choose a JPG, PNG or WebP.' }
+  return { data, mimeType: image.mimeType }
+}
+
+function mediaUrl(path, id) {
+  return `/${path}/${id}/image`
 }
 
 function createSession(userId) {
@@ -74,7 +103,8 @@ function authenticate(request, response, next) {
   }
 
   const user = db.prepare(`
-    SELECT users.id, users.username, users.display_name, users.created_at
+    SELECT users.id, users.username, users.display_name, users.created_at,
+      (users.avatar_image IS NOT NULL) AS has_avatar, users.avatar_updated_at
     FROM sessions
     JOIN users ON users.id = sessions.user_id
     WHERE sessions.token_hash = ? AND sessions.expires_at > ?
@@ -101,6 +131,7 @@ function conversationFor(userId, conversationId) {
 function serializeConversation(conversation, userId) {
   const members = db.prepare(`
     SELECT users.id, users.username, users.display_name, users.last_seen_at,
+      (users.avatar_image IS NOT NULL) AS has_avatar, users.avatar_updated_at,
       conversation_members.last_read_at
     FROM conversation_members
     JOIN users ON users.id = conversation_members.user_id
@@ -108,7 +139,7 @@ function serializeConversation(conversation, userId) {
     ORDER BY users.display_name COLLATE NOCASE
   `).all(conversation.id)
   const lastMessage = db.prepare(`
-    SELECT messages.id, messages.body, messages.created_at, messages.sender_id,
+    SELECT messages.id, messages.body, messages.created_at, messages.sender_id, messages.image_mime,
       users.display_name AS sender_name
     FROM messages
     JOIN users ON users.id = messages.sender_id
@@ -138,6 +169,7 @@ function serializeConversation(conversation, userId) {
       displayName,
       online: isOnline(id),
       lastSeenAt,
+      avatarUrl: has_avatar ? `/users/${id}/avatar?v=${encodeURIComponent(avatar_updated_at || '')}` : null,
     })),
     lastMessage: lastMessage ? {
       id: lastMessage.id,
@@ -145,6 +177,8 @@ function serializeConversation(conversation, userId) {
       createdAt: lastMessage.created_at,
       senderId: lastMessage.sender_id,
       senderName: lastMessage.sender_name,
+      hasImage: Boolean(lastMessage.image_mime),
+      imageUrl: lastMessage.image_mime ? mediaUrl(`conversations/${conversation.id}/messages`, lastMessage.id) : null,
     } : null,
     unreadCount,
     createdAt: conversation.created_at,
@@ -234,6 +268,48 @@ app.get('/api/me', authenticate, (request, response) => {
   response.json({ user: publicUser(request.user) })
 })
 
+app.get('/api/users/:id/avatar', authenticate, (request, response) => {
+  const user = db.prepare('SELECT avatar_image, avatar_mime FROM users WHERE id = ?').get(request.params.id)
+  if (!user?.avatar_image || !supportedImageTypes.has(user.avatar_mime)) {
+    response.status(404).json({ error: 'This profile doesn’t have a photo.' })
+    return
+  }
+  response.set({
+    'Content-Type': user.avatar_mime,
+    'Cache-Control': 'private, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+  }).end(user.avatar_image)
+})
+
+app.put('/api/me/avatar', authenticate, (request, response) => {
+  const image = parseImage(request.body?.image)
+  if (image.error) {
+    response.status(400).json({ error: image.error })
+    return
+  }
+  const updatedAt = now()
+  db.prepare(`
+    UPDATE users SET avatar_image = ?, avatar_mime = ?, avatar_updated_at = ? WHERE id = ?
+  `).run(image.data, image.mimeType, updatedAt, request.user.id)
+  const updatedUser = {
+    ...request.user,
+    has_avatar: 1,
+    avatar_updated_at: updatedAt,
+  }
+  const result = publicUser(updatedUser)
+  io.emit('profile:updated', { user: result })
+  response.json({ user: result })
+})
+
+app.delete('/api/me/avatar', authenticate, (request, response) => {
+  db.prepare(`
+    UPDATE users SET avatar_image = NULL, avatar_mime = NULL, avatar_updated_at = NULL WHERE id = ?
+  `).run(request.user.id)
+  const result = publicUser({ ...request.user, has_avatar: 0, avatar_updated_at: null })
+  io.emit('profile:updated', { user: result })
+  response.json({ user: result })
+})
+
 app.get('/api/users', authenticate, (request, response) => {
   const query = typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 60) : ''
   if (query.length < 2) {
@@ -241,7 +317,7 @@ app.get('/api/users', authenticate, (request, response) => {
     return
   }
   const users = db.prepare(`
-    SELECT id, username, display_name
+    SELECT id, username, display_name, (avatar_image IS NOT NULL) AS has_avatar, avatar_updated_at
     FROM users
     WHERE id != ? AND (username LIKE ? ESCAPE '!' OR display_name LIKE ? ESCAPE '!')
     ORDER BY display_name COLLATE NOCASE
@@ -375,7 +451,7 @@ app.get('/api/conversations/:id/messages', authenticate, (request, response) => 
   }
   const messages = db.prepare(`
     SELECT messages.id, messages.conversation_id, messages.body, messages.created_at,
-      messages.sender_id, users.display_name AS sender_name
+      messages.sender_id, messages.image_mime, users.display_name AS sender_name
     FROM messages
     JOIN users ON users.id = messages.sender_id
     WHERE messages.conversation_id = ?
@@ -384,10 +460,12 @@ app.get('/api/conversations/:id/messages', authenticate, (request, response) => 
   `).all(conversation.id).reverse().map((message) => ({
     id: message.id,
     conversationId: message.conversation_id,
-    body: message.body,
+    body: message.image_mime && message.body === 'Photo' ? '' : message.body,
     createdAt: message.created_at,
     senderId: message.sender_id,
     senderName: message.sender_name,
+    hasImage: Boolean(message.image_mime),
+    imageUrl: message.image_mime ? mediaUrl(`conversations/${conversation.id}/messages`, message.id) : null,
   }))
   db.prepare(`
     UPDATE conversation_members SET last_read_at = ?
@@ -403,33 +481,60 @@ app.post('/api/conversations/:id/messages', authenticate, (request, response) =>
     response.status(404).json({ error: 'This conversation is no longer available.' })
     return
   }
-  if (body.length < 1 || body.length > 4000) {
+  const image = request.body?.image ? parseImage(request.body.image) : null
+  if (image?.error) {
+    response.status(400).json({ error: image.error })
+    return
+  }
+  if ((body.length < 1 && !image) || body.length > 4000) {
     response.status(400).json({ error: 'Messages must be between 1 and 4,000 characters.' })
     return
   }
+  const messageId = randomUUID()
   const message = {
-    id: randomUUID(),
+    id: messageId,
     conversationId: conversation.id,
     body,
     createdAt: now(),
     senderId: request.user.id,
     senderName: request.user.display_name,
+    hasImage: Boolean(image),
+    imageUrl: image ? mediaUrl(`conversations/${conversation.id}/messages`, messageId) : null,
   }
   db.prepare(`
-    INSERT INTO messages (id, conversation_id, sender_id, body, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(message.id, message.conversationId, message.senderId, message.body, message.createdAt)
-  db.prepare(`
-    UPDATE conversation_members SET last_read_at = ?
-    WHERE conversation_id = ? AND user_id = ?
-  `).run(message.createdAt, conversation.id, request.user.id)
+    INSERT INTO messages (id, conversation_id, sender_id, body, created_at, image, image_mime)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(message.id, message.conversationId, message.senderId, body || (image ? 'Photo' : ''), message.createdAt, image?.data || null, image?.mimeType || null)
+  db.prepare('UPDATE conversation_members SET last_read_at = ? WHERE conversation_id = ? AND user_id = ?')
+    .run(message.createdAt, conversation.id, request.user.id)
   io.to(conversationRoom(conversation.id)).emit('message:new', message)
   response.status(201).json({ message })
+})
+
+app.get('/api/conversations/:conversationId/messages/:messageId/image', authenticate, (request, response) => {
+  if (!conversationFor(request.user.id, request.params.conversationId)) {
+    response.status(404).json({ error: 'This conversation is no longer available.' })
+    return
+  }
+  const image = db.prepare(`
+    SELECT image, image_mime FROM messages
+    WHERE id = ? AND conversation_id = ?
+  `).get(request.params.messageId, request.params.conversationId)
+  if (!image?.image || !supportedImageTypes.has(image.image_mime)) {
+    response.status(404).json({ error: 'This image is no longer available.' })
+    return
+  }
+  response.set({
+    'Content-Type': image.image_mime,
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+  }).end(image.image)
 })
 
 app.get('/api/statuses', authenticate, (request, response) => {
   const statuses = db.prepare(`
     SELECT statuses.id, statuses.user_id, statuses.body, statuses.created_at, statuses.expires_at,
+      statuses.image_mime, users.avatar_image IS NOT NULL AS has_avatar, users.avatar_updated_at,
       users.username, users.display_name
     FROM statuses
     JOIN users ON users.id = statuses.user_id
@@ -446,16 +551,24 @@ app.get('/api/statuses', authenticate, (request, response) => {
     userId: status.user_id,
     username: status.username,
     displayName: status.display_name,
-    body: status.body,
+    body: status.image_mime && status.body === 'Photo' ? '' : status.body,
     createdAt: status.created_at,
     expiresAt: status.expires_at,
+    hasImage: Boolean(status.image_mime),
+    imageUrl: status.image_mime ? mediaUrl('statuses', status.id) : null,
+    avatarUrl: status.has_avatar ? `/users/${status.user_id}/avatar?v=${encodeURIComponent(status.avatar_updated_at || '')}` : null,
   }))
   response.json({ statuses })
 })
 
 app.post('/api/statuses', authenticate, (request, response) => {
   const body = typeof request.body?.body === 'string' ? request.body.body.trim() : ''
-  if (body.length < 1 || body.length > 500) {
+  const image = request.body?.image ? parseImage(request.body.image) : null
+  if (image?.error) {
+    response.status(400).json({ error: image.error })
+    return
+  }
+  if ((body.length < 1 && !image) || body.length > 500) {
     response.status(400).json({ error: 'Statuses can be up to 500 characters.' })
     return
   }
@@ -464,16 +577,38 @@ app.post('/api/statuses', authenticate, (request, response) => {
     userId: request.user.id,
     username: request.user.username,
     displayName: request.user.display_name,
-    body,
+    body: body || (image ? 'Photo' : ''),
     createdAt: now(),
     expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    hasImage: Boolean(image),
+    imageUrl: image ? mediaUrl('statuses', '') : null,
   }
   db.prepare(`
-    INSERT INTO statuses (id, user_id, body, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(status.id, status.userId, status.body, status.createdAt, status.expiresAt)
+    INSERT INTO statuses (id, user_id, body, created_at, expires_at, image, image_mime)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(status.id, status.userId, status.body, status.createdAt, status.expiresAt, image?.data || null, image?.mimeType || null)
+  status.imageUrl = image ? mediaUrl('statuses', status.id) : null
+  if (image) status.body = body
+  status.avatarUrl = request.user.has_avatar
+    ? `/users/${request.user.id}/avatar?v=${encodeURIComponent(request.user.avatar_updated_at || '')}`
+    : null
   io.emit('status:new', { status })
   response.status(201).json({ status })
+})
+
+app.get('/api/statuses/:id/image', authenticate, (request, response) => {
+  const image = db.prepare(`
+    SELECT image, image_mime FROM statuses WHERE id = ? AND expires_at > ?
+  `).get(request.params.id, now())
+  if (!image?.image || !supportedImageTypes.has(image.image_mime)) {
+    response.status(404).json({ error: 'This status image has expired or is no longer available.' })
+    return
+  }
+  response.set({
+    'Content-Type': image.image_mime,
+    'Cache-Control': 'private, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+  }).end(image.image)
 })
 
 app.delete('/api/statuses/:id', authenticate, (request, response) => {
@@ -490,7 +625,10 @@ app.delete('/api/statuses/:id', authenticate, (request, response) => {
 app.use((error, _request, response, _next) => {
   console.error(error)
   if (response.headersSent) return
-  response.status(500).json({ error: 'Something went wrong. Please try again.' })
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500
+  response.status(status).json({
+    error: status === 413 ? 'That image is too large to upload.' : 'Something went wrong. Please try again.',
+  })
 })
 
 io.use((socket, next) => {

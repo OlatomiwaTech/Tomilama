@@ -16,6 +16,17 @@ export async function api(path, token, options = {}) {
   return payload
 }
 
+export async function apiBlob(path, token) {
+  const response = await fetch(`${apiBase}/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
+    throw new Error(payload.error || `Image request failed (${response.status}).`)
+  }
+  return response.blob()
+}
+
 export function connectSocket(token) {
   return import('socket.io-client').then(({ io }) => io(apiBase || window.location.origin, {
     auth: { token },
