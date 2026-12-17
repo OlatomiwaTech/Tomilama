@@ -1,6 +1,6 @@
 # Tomilama
 
-Tomilama is a small, real-time chat app for talking with people by username. It has direct and group conversations, message history, unread counts, text statuses that expire after 24 hours, online presence, and one-to-one or group audio/video calls.
+Tomilama is a small, real-time chat app for talking with people by username. It has direct and group conversations, message history, unread counts, photo messages and statuses, profile pictures, online presence, and one-to-one or group audio/video calls.
 
 ## Run locally
 
@@ -31,8 +31,9 @@ The server stores accounts, conversations, messages, sessions, and statuses in `
 - Account registration, sign-in, and sign-out.
 - Username search and direct conversations.
 - Group creation, adding members, saved messages, unread counts, and live message delivery with Socket.IO.
-- Text status updates shared with registered users and automatically hidden after 24 hours.
+- Text and photo status updates shared with registered users and automatically hidden after 24 hours.
+- Photo sharing in chats, profile picture uploads, image previews, and full-size photo viewing. Images are resized in the browser and limited to 5 MB on the server.
 - Incoming and outgoing audio/video calls, including group calls, using browser WebRTC.
 - An optional, original two-note notification chime. It is not a copy of WhatsApp's sound; browser sound permissions must be unlocked by user interaction.
 
-Messages and statuses are stored as ordinary server-side text; this app does **not** provide end-to-end encryption or contact-only status privacy. Call media is peer-to-peer and is not stored. Calls use a public STUN server for connection setup; production deployments need a properly secured TURN service for reliable calls across restrictive networks, HTTPS, and operational security review.
+Messages, images, and statuses are stored server-side; this app does **not** provide end-to-end encryption or contact-only status privacy. Call media is peer-to-peer and is not stored. Calls use a public STUN server for connection setup; production deployments need a properly secured TURN service for reliable calls across restrictive networks, HTTPS, and operational security review.

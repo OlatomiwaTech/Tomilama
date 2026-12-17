@@ -729,6 +729,11 @@ function App() {
     })))
   }
 
+  function openOwnStatus() {
+    const ownStatus = statuses.find((status) => status.userId === user.id)
+    setModal(ownStatus ? `status:${ownStatus.id}` : 'status')
+  }
+
   async function startCall(type, conversation = activeConversation, incoming = null) {
     if (!conversation) return
     if (!socket?.connected) {
@@ -809,6 +814,7 @@ function App() {
         <button className={`rail-button ${view === 'status' ? 'selected' : ''}`} onClick={() => setView('status')} aria-label="Status" title="Status"><Icon name="status" /></button>
         <button className={`rail-button ${view === 'calls' ? 'selected' : ''}`} onClick={() => setView('calls')} aria-label="Calls" title="Calls"><Icon name="phone" /></button>
         <button className="rail-button" onClick={toggleSound} aria-label={soundEnabled ? 'Turn message sounds off' : 'Turn message sounds on'} title={soundEnabled ? 'Message sounds on' : 'Message sounds off'}><Icon name={soundEnabled ? 'volume' : 'mute'} size={18} /></button>
+        <button className="rail-button mobile-profile-button" onClick={() => setModal('profile')} aria-label="Edit profile" title="Your profile"><Avatar name={user.displayName} size="tiny" avatarUrl={user.avatarUrl} token={token} /></button>
         <div className="rail-spacer" />
         <div className="rail-user" title={`Signed in as @${user.username}`}><button className="profile-avatar-button" onClick={() => setModal('profile')} aria-label="Edit profile"><Avatar name={user.displayName} size="small" online={connected} avatarUrl={user.avatarUrl} token={token} /></button><button onClick={signOut} aria-label="Sign out" title="Sign out"><Icon name="logOut" size={16} /></button></div>
       </aside>
@@ -824,9 +830,9 @@ function App() {
           <>
             <label className="search-field"><Icon name="search" size={17} /><input aria-label="Search conversations" placeholder="Search or start a new chat" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
             <div className="status-strip">
-              <button className="status-item own-status" onClick={() => setModal('status')}>
+              <button className="status-item own-status" onClick={openOwnStatus}>
                 <span className="status-avatar">                <Avatar name={user.displayName} size="story" avatarUrl={user.avatarUrl} token={token} /><i>+</i></span>
-                <span><strong>Your status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'Tap to update' : 'Add a status'}</small></span>
+                <span><strong>Your status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'View your update' : 'Add a status'}</small></span>
               </button>
               {statuses.filter((status) => status.userId !== user.id).slice(0, 3).map((status) => <button className="status-item" key={status.id} onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="story" story avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName.split(' ')[0]}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
             </div>
@@ -848,7 +854,7 @@ function App() {
           </>
         ) : view === 'status' ? (
           <div className="side-panel-list">
-            <button className="status-own-row" onClick={() => setModal('status')}><span className="status-avatar"><Avatar name={user.displayName} size="large" avatarUrl={user.avatarUrl} token={token} /><i>+</i></span><span><strong>My status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'Share another update' : 'Add an update'}</small></span></button>
+            <button className="status-own-row" onClick={openOwnStatus}><span className="status-avatar"><Avatar name={user.displayName} size="large" avatarUrl={user.avatarUrl} token={token} /><i>+</i></span><span><strong>My status</strong><small>{statuses.some((status) => status.userId === user.id) ? 'View your update' : 'Add an update'}</small></span></button>
             <p className="list-label">RECENT UPDATES</p>
             {statuses.filter((status) => status.userId !== user.id).map((status) => <button key={status.id} className="status-contact-row" onClick={() => setModal(`status:${status.id}`)}><Avatar name={status.displayName} size="large" story avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span></button>)}
             {!statuses.some((status) => status.userId !== user.id) && <p className="quiet-note">Updates from other people will appear here.</p>}
@@ -912,7 +918,7 @@ function App() {
       {modal === 'direct' && <ConversationPicker token={token} mode="direct" onClose={() => setModal('')} onCreated={createdConversation} />}
       {modal === 'group' && <ConversationPicker token={token} mode="group" onClose={() => setModal('')} onCreated={createdConversation} />}
       {modal === 'status' && <StatusComposer token={token} onClose={() => setModal('')} onPosted={(status) => setStatuses((current) => [status, ...current.filter((item) => item.userId !== status.userId)])} notify={notify} />}
-      {modal.startsWith('status:') && <StatusViewer status={statuses.find((status) => status.id === modal.slice(7))} userId={user.id} token={token} onClose={() => setModal('')} onDeleted={(id) => setStatuses((current) => current.filter((status) => status.id !== id))} notify={notify} />}
+      {modal.startsWith('status:') && <StatusViewer status={statuses.find((status) => status.id === modal.slice(7))} userId={user.id} token={token} onClose={() => setModal('')} onAddMore={() => setModal('status')} onDeleted={(id) => setStatuses((current) => current.filter((status) => status.id !== id))} notify={notify} />}
       {modal === 'members' && activeConversation && <AddMemberModal token={token} conversation={activeConversation} onClose={() => setModal('')} onUpdated={(conversation) => { setConversations((current) => current.map((item) => item.id === conversation.id ? conversation : item)); socket?.emit('conversation:join', conversation.id) }} />}
       {modal === 'details' && activeConversation && <Modal title={activeConversation.title} subtitle={`@${activeConversation.members.find((member) => member.id !== user.id)?.username || ''}`} onClose={() => setModal('')}><div className="detail-card"><Avatar name={activeConversation.title} size="detail-avatar" avatarUrl={activeConversation.members.find((member) => member.id !== user.id)?.avatarUrl} token={token} online={activeConversation.members.find((member) => member.id !== user.id)?.online} /><strong>{activeConversation.title}</strong><span>{activeConversation.members.find((member) => member.id !== user.id)?.online ? 'online' : 'on Tomilama'}</span></div></Modal>}
       {modal === 'profile' && <ProfileModal token={token} user={user} onClose={() => setModal('')} onUpdated={updateProfile} onSignOut={signOut} notify={notify} />}
@@ -1031,7 +1037,7 @@ function StatusComposer({ token, onClose, onPosted, notify }) {
   )
 }
 
-function StatusViewer({ status, userId, token, onClose, onDeleted, notify }) {
+function StatusViewer({ status, userId, token, onClose, onAddMore, onDeleted, notify }) {
   async function deleteStatus() {
     try {
       await api(`/statuses/${status.id}`, token, { method: 'DELETE' })
@@ -1042,7 +1048,7 @@ function StatusViewer({ status, userId, token, onClose, onDeleted, notify }) {
     }
   }
   if (!status) return null
-  return <div className="status-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className={`status-viewer ${status.hasImage ? 'has-status-image' : ''}`} role="dialog" aria-label={`${status.displayName}'s status`}><header><Avatar name={status.displayName} size="small" avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span><button className="icon-button" onClick={onClose} aria-label="Close status"><Icon name="close" /></button></header><div className="status-viewer-body">{status.hasImage && <ProtectedImage src={status.imageUrl} token={token} alt="Status photo" className="status-photo" />}{status.body && <p>{status.body}</p>}</div>{status.userId === userId && <button className="delete-status" onClick={deleteStatus}>Delete status</button>}</section></div>
+  return <div className="status-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className={`status-viewer ${status.hasImage ? 'has-status-image' : ''}`} role="dialog" aria-label={`${status.displayName}'s status`}><header><Avatar name={status.displayName} size="small" avatarUrl={status.avatarUrl} token={token} /><span><strong>{status.displayName}</strong><small>{shortTime(status.createdAt)}</small></span><button className="icon-button" onClick={onClose} aria-label="Close status"><Icon name="close" /></button></header><div className="status-viewer-body">{status.hasImage && <ProtectedImage src={status.imageUrl} token={token} alt="Status photo" className="status-photo" />}{status.body && <p>{status.body}</p>}</div>{status.userId === userId && <div className="status-owner-actions"><button className="delete-status" onClick={deleteStatus}>Delete status</button><button className="delete-status" onClick={onAddMore}>Add another</button></div>}</section></div>
 }
 
 function ImageLightbox({ token, message, onClose }) {

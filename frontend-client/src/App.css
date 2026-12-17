@@ -170,6 +170,7 @@ button.person-result:hover { background: #f5f6f6; }
 .status-viewer-body { position: relative; z-index: 1; display: grid; flex: 1; place-items: center; }
 .status-viewer-body p { max-width: 83%; padding: 15px 19px; border-radius: 10px; color: #fff; background: #111e2873; font-size: 20px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
 .delete-status { position: relative; z-index: 1; align-self: center; margin-bottom: 4px; padding: 8px 12px; border: 1px solid #ffffff70; border-radius: 18px; color: white; background: #ffffff16; font-size: 10px; }
+.status-owner-actions { position: relative; z-index: 1; display: flex; justify-content: center; gap: 8px; margin-bottom: 4px; }
 
 .incoming-call-backdrop { position: fixed; z-index: 19; inset: 0; display: grid; place-items: center; padding: 18px; background: #091a20b8; }
 .incoming-call { display: flex; align-items: center; flex-direction: column; width: min(100%, 330px); padding: 30px 24px; border-radius: 10px; color: #202c33; background: white; box-shadow: 0 12px 45px #0004; }
@@ -232,6 +233,7 @@ button.person-result:hover { background: #f5f6f6; }
   .rail { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 57px; flex-direction: row; justify-content: space-around; padding: 5px 14px; border-top: 1px solid #e4e7e9; border-right: 0; background: #f7f8fa; }
   .rail-brand, .rail-rule, .rail-spacer, .rail-user { display: none; }
   .rail-button { width: 42px; height: 42px; margin: 0; }
+  .mobile-profile-button { display: grid; }
   .sidebar { position: absolute; z-index: 2; inset: 0 0 57px; height: auto; border-right: 0; transition: transform .2s ease, visibility .2s; }
   .sidebar.chat-open { visibility: hidden; transform: translateX(-100%); }
   .sidebar.sidebar-panel { visibility: visible; transform: translateX(0); }
@@ -270,6 +272,7 @@ button.person-result:hover { background: #f5f6f6; }
 .image-fallback { display: grid; place-items: center; padding: 8px; color: #667781; background: #f0f2f5; font-size: 10px; }
 .avatar .image-fallback { inset: 0; padding: 0; overflow: hidden; color: transparent; font-size: 0; }
 .profile-avatar-button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.mobile-profile-button { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .attach-image-button { flex: 0 0 36px; }
 .message-image-button { display: block; max-width: min(390px, 62vw); margin: 0 0 4px; padding: 0; overflow: hidden; border: 0; border-radius: 4px; background: #e9edef; }
@@ -308,4 +311,5 @@ button.person-result:hover { background: #f5f6f6; }
   .message-image-button { max-width: 72vw; }
   .message-image { max-height: 250px; }
   .status-viewer.has-status-image .status-viewer-body { margin-right: -18px; margin-left: -18px; }
+  .mobile-profile-button { display: grid; }
 }
