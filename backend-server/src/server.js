@@ -163,7 +163,7 @@ function serializeConversation(conversation, userId) {
     id: conversation.id,
     type: conversation.type,
     title: conversation.type === 'direct' ? otherMember?.display_name || 'Conversation' : conversation.title,
-    members: members.map(({ id, username, display_name: displayName, last_seen_at: lastSeenAt }) => ({
+    members: members.map(({ id, username, display_name: displayName, last_seen_at: lastSeenAt, has_avatar, avatar_updated_at }) => ({
       id,
       username,
       displayName,
